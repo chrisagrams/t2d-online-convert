@@ -35,8 +35,24 @@ import express from "express";
 import file_upload from "express-fileupload";
 import { existsSync, mkdirSync } from 'fs';
 import { exec } from "child_process";
+import client from "prom-client";
+
 const app  = express();
 const port = 3000;
+
+// Prometheus metrics
+const fileProcessedCounter = new client.Counter({
+    name: 'files_processed_total',
+    help: 'Total number of files processed'
+});
+
+const fileUploadedCounter = new client.Counter({
+    name: 'files_uploaded_total',
+    help: 'Total number of files uploaded'
+});
+
+// Collect default metrics
+client.collectDefaultMetrics();
 
 app.use(file_upload(undefined));
 
@@ -120,6 +136,7 @@ app.post('/upload', (req, res) => {
             - Case 2, not an array:   Proceed to treat the object as a file and convert the file and zip it.
      */
 
+    fileUploadedCounter.inc();
 
     if(Array.isArray(file)) {
 
@@ -181,6 +198,17 @@ app.listen(port, () => {
     console.log(`Listening on http://localhost:${port}`);
 });
 
+// Prometheus metrics endpoint
+app.get('/metrics', async (req, res) => {
+    try {
+        res.set('Content-Type', client.register.contentType);
+        const metrics = await client.register.metrics();
+        res.end(metrics);
+    } catch (err) {
+        res.status(500).send(err.message);
+    }
+});
+
 /* stdoutput - Function
     - Description: Handles all output from exec calls and handles error messages
                    by printing to console and responding with code 500.
@@ -235,6 +263,8 @@ const javaConvert = (_callback, uploadPath, filenames, res, req) => {
             }
         });
 
+        // Increment the processed files counter
+        fileProcessedCounter.inc();
     });
 }
 
